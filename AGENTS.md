@@ -24,8 +24,11 @@ defaults never set (llama.cpp min_p=0.05 is in the chain by default).
   re-tokenize generated turns (boundaries shift, intervals die).
 - Ambiguous transcript (fullwidth/halfwidth, fake spaces, ellipsis
   `……` vs `......`): use `align.py` branching, scan every alignment.
-- No full match but long prefix: try `--widen=0.02` then `0.05`
-  (prefill vs incremental distribution drift), replay-verify.
+- No full match: use `--score` first (verified case: true seed
+  41/45 exact-interval hits, unique in 2^32, next best 38).
+  `--widen` raises the best prefix mechanically — 19→28→31/45 in
+  that case was random-seed level (expected ≈4.9/0.5/1.5 seeds),
+  not signal. Compare against 2^(32−bits), replay/hold-out verify.
 - Unknown prompt: `--score` mode, needs a few hundred tokens.
 - MSVC/libc++ llama.cpp builds may consume draws differently:
   `--verify-seed` with a known-seed sample before a full scan.
