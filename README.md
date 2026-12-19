@@ -9,6 +9,12 @@ observed token was sampled from, then brute-forces all 2^32 seeds by
 simulating only the PRNG. On a modest CPU VM the full space takes
 about a minute; on a desktop, seconds to a minute. No GPU needed.
 
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-blue)
+![SIMD](https://img.shields.io/badge/SIMD-AVX--512%20%7C%20AVX2%20%7C%20NEON-green)
+![GPU](https://img.shields.io/badge/GPU-not%20required-lightgrey)
+
 [中文说明](README.zh-CN.md)
 
 ## Credit and relation to prior work
@@ -171,6 +177,15 @@ reply byte for byte.
 - Stochastic sampling only: temperature 0 consumes no draws.
 - Grammar-constrained or logit-biased generation is not modelled.
 - Draw model validated on libstdc++ builds; see the platform caveat.
+
+
+## Contributing
+
+Issues and pull requests welcome. Especially wanted: draw-model
+verification reports from MSVC/libc++ llama.cpp builds
+(`--verify-seed`), NEON/Windows/macOS test results, and a tested
+CUDA build. Run `./build/seed-search --selftest` and the synthetic
+tests in `tests/` before submitting.
 
 ## License
 
