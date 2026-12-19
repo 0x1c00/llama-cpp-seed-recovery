@@ -36,6 +36,7 @@ python3 extract_intervals.py --server http://127.0.0.1:8080 \
 - **SIMD 筛选**：AVX-512 / AVX2 / NEON / 标量，运行时分派，多链交织
 - **三档**：保守 / 默认 / 极限
 - **GUI**：零依赖 Tkinter（`python3 gui.py`，beta）
+- **对齐分支**：模糊转录与 token 切分歧义（`align.py`、`gguf_vocab.py`）
 - **个人集群**：电脑+服务器+手机分片搜索（`cluster.py`）
 - **CUDA 版**：已包含，明确待测（见 `cuda/`）
 
@@ -185,6 +186,21 @@ CUDA 构建。提交前跑 `./build/seed-search --selftest` 和 `tests/`
 MIT，见 `LICENSE`。方法来自上面引用的论文，请引用它。
 
 另有一个零依赖的 Tkinter 图形界面（beta），把两步包在一起：`python3 gui.py`。
+
+
+## 模糊转录与 token 切分
+
+精确提取假设回复文本逐字无误、且重新分词能复现生成时的 token 边界。
+实际两者都会破：截图分不清全角/半角标点（`～` 和 `~`）、会多出假
+空格；生成文本重新分词可能和生成时切法不同（实测：含“耳朵尖”的回复
+重分词把“耳朵”切成一个 token，之后真续写不可达——文本相同不等于
+token 相同）。
+
+`align.py` 不猜：对每个位置分支所有与观测文本匹配的候选 token，
+每种对齐产出一份区间文件，全部扫一遍，留长前缀/全匹配的那份。
+多轮历史用 exact token ids（`--prompt-tokens`，提取脚本也有），
+生成过的轮次禁止重新分词。`gguf_vocab.py` 从 GGUF 抽词表，
+`align.py --vocab` 可按全词表 piece 分支核对，不只看服务器候选列表。
 
 ## 个人集群（多设备分片）
 
