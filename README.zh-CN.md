@@ -35,10 +35,28 @@ python3 extract_intervals.py --server http://127.0.0.1:8080 \
 - **打分模式** `--score`：未知提示词，长回复统计命中
 - **SIMD 筛选**：AVX-512 / AVX2 / NEON / 标量，运行时分派，多链交织
 - **三档**：保守 / 默认 / 极限
+- **一键 + MCP**：`recover.py` JSON 流水线；`mcp_server.py` 给 AI agent
 - **GUI**：零依赖 Tkinter（`python3 gui.py`，beta）
 - **对齐分支**：模糊转录与 token 切分歧义（`align.py`、`gguf_vocab.py`）
 - **个人集群**：电脑+服务器+手机分片搜索（`cluster.py`）
 - **CUDA 版**：已包含，明确待测（见 `cuda/`）
+
+
+## 一键 / 给 AI 用
+
+人用：`recover.py` 一条命令跑完提取+搜索，输出 JSON 摘要。
+
+```bash
+python3 recover.py --server http://127.0.0.1:8080 \
+    --prompt-file prompt.txt --target-file reply.txt \
+    --temperature 0.7 --top-k 20 --top-p 0.9 --min-p 0.05
+```
+
+AI 用：`mcp_server.py` 是零依赖 MCP stdio 服务器
+（`recover_seed`、`search_seed`、`verify_seed`、`gguf_vocab`），
+注册 `{"mcpServers": {"seed-recovery": {"command": "python3",
+"args": ["/path/to/mcp_server.py"]}}}`。agent 说明见 `AGENTS.md`，
+机器可读索引见 `llms.txt`。
 
 ## 出处与署名
 
