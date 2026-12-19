@@ -35,6 +35,26 @@ Register `{"mcpServers": {"seed-recovery": {"command": "python3",
 agent-facing instructions and verified pitfalls, `llms.txt` for a
 machine-readable index.
 
+
+## Integration channels
+
+Pick the surface that fits your stack — same core, many doors:
+
+| Channel | Entry | For |
+|---|---|---|
+| One command | `recover.py` (JSON out) | humans, scripts |
+| MCP | `mcp_server.py` (stdio) | AI agents |
+| REST API | `api_server.py` (`/recover` `/search` `/verify`) | web UIs, bots, any program |
+| GUI | `gui.py` (Tkinter) | desktop |
+| Cluster | `cluster.py` coordinator/worker | many devices |
+| Docker | `Dockerfile` (API by default, MCP via command) | deployment |
+| pip | `pyproject.toml` (`seed-recover`, `seed-recovery-mcp`, ...) | Python ecosystems |
+| GitHub Action | `action.yml` composite action | other repos' CI |
+| Library-style | intervals JSON + `seed-search` CLI | embedding in other tools |
+
+The REST API and cluster coordinator run local subprocesses: bind
+localhost/LAN/Tailscale only, set a token, never expose publicly.
+
 ## Credit and relation to prior work
 
 The method — reconstructing per-token sampling intervals and searching
