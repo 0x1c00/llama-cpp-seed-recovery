@@ -1,0 +1,52 @@
+name: llama-cpp-seed-recovery
+description: >-
+  Recover/verify llama.cpp sampling seeds in CI: build the SIMD
+  searcher, optionally verify a known seed or scan an intervals file.
+author: 0x1c00
+branding:
+  icon: search
+  color: purple
+inputs:
+  intervals-file:
+    description: Intervals JSON to scan (empty = build + selftest only)
+    required: false
+    default: ""
+  score:
+    description: Unknown-prompt score mode (true/false)
+    required: false
+    default: "false"
+  widen:
+    description: Interval widening per side (e.g. 0.02)
+    required: false
+    default: "0"
+  profile:
+    description: conservative | default | extreme
+    required: false
+    default: default
+outputs:
+  output:
+    description: seed-search stdout
+    value: ${{ steps.scan.outputs.output }}
+runs:
+  using: composite
+  steps:
+    - name: Build seed-search
+      shell: bash
+      run: |
+        cmake -S "$GITHUB_ACTION_PATH" -B "$RUNNER_TEMP/seed-build" -DCMAKE_BUILD_TYPE=Release
+        cmake --build "$RUNNER_TEMP/seed-build" --config Release
+        "$RUNNER_TEMP/seed-build/seed-search" --selftest || \
+          "$RUNNER_TEMP/seed-build/Release/seed-search.exe" --selftest
+    - name: Scan intervals
+      id: scan
+      if: inputs.intervals-file != ''
+      shell: bash
+      run: |
+        BIN="$RUNNER_TEMP/seed-build/seed-search"
+        [ -f "$BIN" ] || BIN="$RUNNER_TEMP/seed-build/Release/seed-search.exe"
+        ARGS="--profile=${{ inputs.profile }}"
+        [ "${{ inputs.score }}" = "true" ] && ARGS="$ARGS --score"
+        [ "${{ inputs.widen }}" != "0" ] && ARGS="$ARGS --widen=${{ inputs.widen }}"
+        OUT=$("$BIN" "${{ inputs.intervals-file }}" 0 4294967296 0 16 0 $ARGS)
+        echo "$OUT"
+        { echo "output<<EOF"; echo "$OUT"; echo "EOF"; } >> "$GITHUB_OUTPUT"
