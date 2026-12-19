@@ -203,7 +203,9 @@ def main():
     for i, tid in enumerate(seq):
         body = {
             "prompt": pids + seq[:i],
-            "seed": 0,
+            # NOTE: do not send "seed": 0 — llama-server then returns
+            # a corrupted post_sampling_probs distribution (verified:
+            # 100% on a continuation-byte token). No seed field at all.
             "temperature": args.temperature,
             "top_k": args.top_k,
             "top_p": args.top_p,
@@ -211,7 +213,7 @@ def main():
             "n_predict": 1,
             "n_probs": n_probs,
             "post_sampling_probs": True,
-            "cache_prompt": True,
+            "cache_prompt": False,
         }
         body.update(extra)
         res = post(server, "/completion", body, args.api_key)
