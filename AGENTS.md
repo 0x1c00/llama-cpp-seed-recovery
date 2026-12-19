@@ -1,0 +1,35 @@
+# AGENTS.md — instructions for AI agents using this repo
+
+Recover the 32-bit sampling seed behind a known llama.cpp output.
+Method: reconstruct per-token sampling intervals, brute-force 2^32
+seeds simulating only mt19937. Paper: arXiv:2606.09135 (cite it).
+
+## Fastest path
+- MCP: run `python3 mcp_server.py` (stdio), call `recover_seed`.
+- CLI one-shot: `python3 recover.py --server URL --prompt-file p.txt
+  --target-file r.txt --temperature T --top-k K --top-p P --min-p M`
+  prints JSON summary; exit 0 = full match / >5 sigma top candidate.
+- Build searcher first: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+  && cmake --build build --config Release && ./build/seed-search --selftest`
+
+## Inputs you must obtain exactly
+Same model file + quantization running in llama-server; exact prompt
+incl. chat template; exact reply text; sampling parameters including
+defaults never set (llama.cpp min_p=0.05 is in the chain by default).
+
+## Pitfalls (verified, do not rediscover)
+- Never send `"seed": 0` when extracting probabilities: llama-server
+  returns a corrupted distribution. Omit seed. Keep cache_prompt off.
+- Multi-turn history: use exact token ids (`--prompt-tokens`), never
+  re-tokenize generated turns (boundaries shift, intervals die).
+- Ambiguous transcript (fullwidth/halfwidth, fake spaces, ellipsis
+  `……` vs `......`): use `align.py` branching, scan every alignment.
+- No full match but long prefix: try `--widen=0.02` then `0.05`
+  (prefill vs incremental distribution drift), replay-verify.
+- Unknown prompt: `--score` mode, needs a few hundred tokens.
+- MSVC/libc++ llama.cpp builds may consume draws differently:
+  `--verify-seed` with a known-seed sample before a full scan.
+- Temperature 0 = greedy = no draws = nothing to recover.
+- Always replay-verify a candidate seed in llama.cpp before
+  reporting it as recovered. Near-miss prefix candidates are noise
+  unless hold-out tokens (not used in screening) also hit.
