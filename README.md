@@ -226,6 +226,18 @@ that looks like `......` may be the single fullwidth `……` token, and
 spaces in a transcript may be real or pure rendering artifacts —
 `align.py` branches over both instead of trusting the transcript.
 
+
+Extraction-time distributions can also be **systematically shifted**
+vs generation time: full prefill vs token-by-token generation take
+different numeric paths, and hybrid recurrent models (Qwen3.5)
+drift. Verified case: best prefix 19/45 exact, 28/45 with intervals
+widened 0.02 per side, 31/45 at 0.05. `seed-search --widen=EPS`
+widens every interval before scanning (try 0.02, then 0.05; more
+false candidates, same speed — replay-verify). Template ambiguity
+(think block in/out of history, truncated reply stored with/without
+EOS, BOS on/off) is enumerated with `align.py --prompt-variants`,
+one interval set per variant.
+
 ## Personal cluster (multiple devices)
 
 Split the search across your own machines — PC, server, phone
