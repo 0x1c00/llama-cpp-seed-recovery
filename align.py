@@ -195,6 +195,14 @@ def main():
     ap.add_argument("--target", help="observed reply text (may be fuzzy)")
     ap.add_argument("--target-file")
     ap.add_argument("--vocab", help="vocab.json from gguf_vocab.py")
+    ap.add_argument("--prompt-variants",
+                    help="JSON list of template variants to enumerate: "
+                         '[{"name": "plain", "prompt": "..."}, '
+                         '{"name": "think", "prompt_token_ids": [...]}]. '
+                         "Covers think-block in/out of history, truncated "
+                         "reply stored with/without EOS, BOS on/off. "
+                         "Overrides --prompt/--prompt-tokens; output files "
+                         "are <out-prefix>-<name>-<rank>.json")
     ap.add_argument("--temperature", type=float, default=0.7)
     ap.add_argument("--top-k", type=int, default=20)
     ap.add_argument("--top-p", type=float, default=0.9)
@@ -211,15 +219,28 @@ def main():
                          "consumes no PRNG draws")
     server = args.server.rstrip("/")
     target = read_text(args.target, args.target_file, "target")
-    if args.prompt_tokens:
-        pids = load_ids(args.prompt_tokens)
-    else:
-        prompt = read_text(args.prompt, args.prompt_file, "prompt")
+
+    def tokenize_prompt(prompt):
         tokens = post(server, "/tokenize", {
             "content": prompt, "add_special": False,
             "parse_special": True, "with_pieces": True},
             args.api_key)["tokens"]
-        pids = [t["id"] for t in tokens]
+        return [t["id"] for t in tokens]
+
+    if args.prompt_variants:
+        with open(args.prompt_variants, encoding="utf-8") as f:
+            variants = json.load(f)
+        jobs = []
+        for v in variants:
+            if "prompt_token_ids" in v:
+                jobs.append((v["name"], [int(x) for x in v["prompt_token_ids"]]))
+            else:
+                jobs.append((v["name"], tokenize_prompt(v["prompt"])))
+    elif args.prompt_tokens:
+        jobs = [(None, load_ids(args.prompt_tokens))]
+    else:
+        prompt = read_text(args.prompt, args.prompt_file, "prompt")
+        jobs = [(None, tokenize_prompt(prompt))]
     vocab = None
     if args.vocab:
         with open(args.vocab, encoding="utf-8") as f:
@@ -227,23 +248,27 @@ def main():
     params = {"temperature": args.temperature, "top_k": args.top_k,
               "top_p": args.top_p, "min_p": args.min_p}
     n_probs = args.n_probs or max(32, args.top_k)
-    results, stats = align(server, args.api_key, pids, target, params,
-                           n_probs, max_nodes=args.max_nodes, vocab=vocab)
-    print(f"nodes={stats['nodes']} alignments={len(results)} "
-          f"pruned_vocab={stats['pruned_vocab']}"
-          + (" (node budget hit, raise --max-nodes)"
-             if stats["truncated"] else ""), file=sys.stderr)
-    for rank, (bits, seq, intervals) in enumerate(
-            results[:args.max_alignments]):
-        path = f"{args.out_prefix}-{rank}.json"
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump({"target": target, "information_bits": bits,
-                       "prompt_token_ids": pids, "token_ids": seq,
-                       "intervals": intervals},
-                      f, ensure_ascii=False, indent=1)
-        pieces = [iv["piece"] for iv in intervals]
-        print(f"rank{rank} bits={bits:.1f} tokens={len(seq)} {path} {pieces}",
-              file=sys.stderr)
+    for variant_name, pids in jobs:
+        results, stats = align(server, args.api_key, pids, target, params,
+                               n_probs, max_nodes=args.max_nodes, vocab=vocab)
+        label = f"[{variant_name}] " if variant_name else ""
+        print(f"{label}nodes={stats['nodes']} alignments={len(results)} "
+              f"pruned_vocab={stats['pruned_vocab']}"
+              + (" (node budget hit, raise --max-nodes)"
+                 if stats["truncated"] else ""), file=sys.stderr)
+        for rank, (bits, seq, intervals) in enumerate(
+                results[:args.max_alignments]):
+            suffix = f"-{variant_name}-{rank}" if variant_name else f"-{rank}"
+            path = f"{args.out_prefix}{suffix}.json"
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"target": target, "information_bits": bits,
+                           "variant": variant_name,
+                           "prompt_token_ids": pids, "token_ids": seq,
+                           "intervals": intervals},
+                          f, ensure_ascii=False, indent=1)
+            pieces = [iv["piece"] for iv in intervals]
+            print(f"{label}rank{rank} bits={bits:.1f} tokens={len(seq)} "
+                  f"{path} {pieces}", file=sys.stderr)
 
 
 if __name__ == "__main__":
