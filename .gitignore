@@ -1,0 +1,12 @@
+build/
+seed-search
+seed-search.exe
+search
+intervals*.json
+*.log
+__pycache__/
+prompt.txt
+reply.txt
+intervals.json
+cluster-state.json
+cluster-intervals.json
