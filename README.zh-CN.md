@@ -1,0 +1,167 @@
+# llama-cpp-seed-recovery
+
+找回一段已知 [llama.cpp](https://github.com/ggml-org/llama.cpp) 输出背后的
+32 位采样种子——不用对每个候选种子都跑一遍模型。
+
+给它确切的提示词、确切的回复原文和当时用的采样参数，它会重建每个字被采样时
+所在的概率区间，然后只模拟伪随机数发生器，蛮力搜完整个 2^32 种子空间。
+普通 CPU 上大约一分钟量级，不需要显卡。
+
+[English README](README.md)
+
+## 出处与署名
+
+方法——重建每个 token 的采样区间、再对种子空间逐个验证——来自论文
+**《Steganography Without Modification: Hidden Communication via LLM Seeds》**
+（Felix Mächtle、Jonas Sander、Sebastian Berndt、Ben Weimar、Nils Loose、
+Thomas Eisenbarth；[arXiv:2606.09135](https://arxiv.org/abs/2606.09135)），
+其[参考仓库](https://github.com/UzL-ITS/Hidden-Communication-via-LLM-Seeds)
+是一个最小化的 transformers 示例。用这个工具请引用该论文（见 `CITATION.cff`）。
+
+本仓库是面向 llama.cpp 的**独立实现**，不含原仓库的任何代码（原仓库没有
+LICENSE 文件）。与最小示例的区别：
+
+| | 参考示例 | 本工具 |
+|---|---|---|
+| 推理栈 | transformers，采样器重新实现 | 真实的 llama.cpp（经 llama-server） |
+| 搜索空间 | 16 位（65536 个种子），纯 Python | 完整 32 位（42.9 亿），SIMD C++ |
+| 采样链 | top-k/top-p，示例中 top_p = 1 | llama.cpp 实际施加的整条链：top-k、top-p < 1、min-p、温度、惩罚项等，经 `post_sampling_probs` 读取 |
+| 提示词 | 未知提示词，统计命中计数 ±1 偏移 | 两种都支持：已知提示词精确匹配；`--score` 未知提示词命中打分 |
+| 硬件 | CPU Python（约 0.5 毫秒/种子）；论文用 CUDA | CPU SIMD，无需显卡：AVX-512 / AVX2 / NEON / 标量 |
+
+精确模式需要确切的提示词和回复分词，此时真种子命中每一个区间，24 个 token
+的回复（约 45 bit）就足以唯一锁定。若不知道提示词，用空/错提示词提取区间再
+跑 `--score`：区间是近似的，真种子表现为命中数的统计离群点，需要较长的回复
+（几百个 token）才能和随机水平拉开。
+
+## 原理
+
+1. `extract_intervals.py` 把回复原文逐字喂给 llama-server（teacher forcing，
+   `n_probs` + `post_sampling_probs`），记录每个 token 在整条采样链之后被
+   采样时所在的累积概率区间 `[lo, hi)`。
+2. `seed-search`（`search.cpp`）只模拟 `std::mt19937` 逐个验证种子：每个
+   抽签都落进对应区间才算命中。
+
+在 llama.cpp b13489 上实测确认的细节：
+
+- 每个生成的 token 消耗**两个** `std::mt19937` 输出，均匀随机数是
+  `u = (out[2i+1] + out[2i] / 2^32) / 2^32`（libstdc++ 的
+  `std::discrete_distribution` + `generate_canonical<double>`）。
+  只剩一个候选的位置同样消耗抽签。
+- llama.cpp 默认的 `min_p = 0.05` 即使你没设也在采样链里。传给提取脚本的
+  参数必须和原始生成完全一致，包括你没动过的默认值。
+- `llama-cli` 每轮用户输入前会重置采样器，所以未固定种子的会话里每轮是
+  各自独立的随机种子。逐轮找回，把上一轮回复拼进下一轮提示词。
+
+### 速度
+
+- 懒生成种子递推：mt19937 第 k 个输出只需要状态里 mt[k+397] 之前的词，
+  大多数种子在第一个字就被淘汰，不用做完整的 624 词初始化和扭转。
+- SIMD 批量筛选：按区间宽度自适应决定筛几个字，边界放宽 1 ulp 保证无
+  漏检，幸存者再用完整 mt19937 流精确复检。
+- 种子递推是串行依赖链（乘法延迟受限），所以多条 SIMD 链交织并行跑来
+  掩盖延迟。三档：`--profile=conservative`（2 条链、半数线程，凉快安静）、
+  `default`（8 条链、全线程）、`extreme`（16 条链、全线程，实测最快）。
+  可用 `SEED_SEARCH_CHAINS=1|2|4|8|16|32` 手动调。
+- 多线程分块搜索，带进度和预计剩余时间。
+
+小 VM 上单线程实测（AVX-512，批量 = 链数 × 16）：1 链 7.6M 种子/秒，
+2 → 14M，4 → 26M，8 → 34–43M，16 → 约 54M，32 → 约 43M（寄存器溢出）。
+AVX2 在 16–32 链时约 27M/秒封顶。同一台 VM 4 线程：保守约 21M、默认约
+62M、极限约 74M 种子/秒，全量 2^32 大约一分钟。结构下限仍是每个种子约
+400 步串行递推；`cuda/` 里有 GPU 版，但**未经测试**（写它时没有显卡，
+见 `cuda/README.md`）。
+
+## 平台支持
+
+搜索器可在 Linux、macOS、Windows 上构建运行，x86-64 和 ARM64 都行
+（CI 覆盖三系统）。GCC/Clang x86-64 一个二进制运行时自动分派
+AVX-512 → AVX2 → 标量；ARM64 用 NEON；MSVC 编译时选后端
+（`-DSEED_MSVC_ARCH=AVX2|AVX512|NONE`）。可用
+`SEED_SEARCH_BACKEND=scalar|avx2|avx512|neon` 强制指定。
+
+注意：上面的抽签模型是在 libstdc++ 构建的 llama.cpp（典型 Linux、MinGW）
+上验证的。MSVC 或 libc++ 构建（典型 Windows/macOS 官方包）的
+`std::discrete_distribution` 实现不同，抽签消耗可能不一样。对这类构建
+跑全量扫描前，先用已知种子生成一段回复验证：
+
+```bash
+python3 extract_intervals.py ... --verify-seed 42
+# 期望：verify seed=42: N/N intervals hit (draw model OK)
+```
+
+对不上请开 issue 并附上你的 llama.cpp 构建信息。
+
+## 用法
+
+构建：
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+./build/seed-search --selftest
+```
+
+从运行中的 llama-server 提取区间（模型文件和量化要和原始运行一致）：
+
+```bash
+python3 extract_intervals.py \
+    --server http://127.0.0.1:8080 \
+    --prompt-file prompt.txt \
+    --target-file reply.txt \
+    --temperature 0.7 --top-k 20 --top-p 0.9 --min-p 0.05 \
+    --out intervals.json
+```
+
+`--prompt` 是包含聊天模板标记的完整原始提示词。提取脚本会报告信息量
+（bit）；低于约 40 bit 时全量扫描会有假幸存者，尽量用长回复。
+
+搜索：
+
+```bash
+./build/seed-search intervals.json 0 4294967296        # 全量，默认档
+./build/seed-search intervals.json 0 4294967296 --profile=extreme
+./build/seed-search intervals.json 0 4294967296 --profile=conservative
+./build/seed-search intervals.json 0 4294967296 8 16   # 8 线程，报告匹配≥16 字的候选
+./build/seed-search intervals.json 0 4294967296 0 16 -1  # 抽签偏移 -1
+./build/seed-search intervals.json 0 4294967296 --score  # 未知提示词：按命中数报前十
+```
+
+匹配至少 `report_prefix` 个开头 token 的候选会即时打印，全匹配打印
+`FULL-MATCH`。近失候选很有诊断价值：若最佳候选匹配 22/24，多半是你
+抄错了最后几个字（比如全角 `～` 和半角 `~`，真实案例）。找回的种子
+请用 llama.cpp 回放逐字比对确认。
+
+## 局限
+
+- 精确模式需要确切的提示词和分词。打分模式放宽了提示词，但需要长回复，
+  且每个种子要评估最多 512 个 token，更慢。
+- 采样参数仍需已知或猜测：拿常见预设（llama.cpp 默认、你聊天界面的默认）
+  逐个组合提取+搜索。
+- 只适用于随机采样：温度 0 不消耗抽签，没有种子可找。
+- 不建模语法约束（grammar）和 logit bias。
+- 抽签模型在 libstdc++ 构建上验证过，见平台注意事项。
+
+## 许可证
+
+MIT，见 `LICENSE`。方法来自上面引用的论文，请引用它。
+
+另有一个零依赖的 Tkinter 图形界面（beta），把两步包在一起：`python3 gui.py`。
+
+## 个人集群（多设备分片）
+
+用 `cluster.py` 把搜索分到自己的多台设备上——电脑、服务器、手机
+（Termux）。一台做协调者，每台设备跑一个 worker（各自编译的
+`seed-search`）；worker 通过 HTTP 拉种子区间分片，设备掉线时分片
+租约过期自动重发，协调者状态落盘可断点续跑。
+
+```bash
+# 协调者（局域网/Tailscale 可达）
+python3 cluster.py serve --intervals intervals.json --host 0.0.0.0
+# 每台 worker 设备
+python3 cluster.py worker --coordinator http://<主机>:8765 \
+    --token <协调者打印的令牌> --binary ./build/seed-search
+```
+
+协调者只放在局域网或 Tailscale 里，不要暴露到公网；令牌是唯一的
+访问控制。
