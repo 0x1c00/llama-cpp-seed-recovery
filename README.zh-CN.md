@@ -7,7 +7,37 @@
 所在的概率区间，然后只模拟伪随机数发生器，蛮力搜完整个 2^32 种子空间。
 普通 CPU 上大约一分钟量级，不需要显卡。
 
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-blue)
+![SIMD](https://img.shields.io/badge/SIMD-AVX--512%20%7C%20AVX2%20%7C%20NEON-green)
+![GPU](https://img.shields.io/badge/GPU-not%20required-lightgrey)
+
 [English README](README.md)
+
+
+## 快速开始
+
+```bash
+git clone https://github.com/0x1c00/llama-cpp-seed-recovery
+cd llama-cpp-seed-recovery
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --config Release
+./build/seed-search --selftest
+python3 extract_intervals.py --server http://127.0.0.1:8080 \
+    --prompt-file prompt.txt --target-file reply.txt \
+    --temperature 0.7 --top-k 20 --top-p 0.9 --min-p 0.05 --out intervals.json
+./build/seed-search intervals.json 0 4294967296 --profile=extreme
+```
+
+## 特性
+
+- **精确模式**：已知提示词+回复，真种子命中每个区间
+- **打分模式** `--score`：未知提示词，长回复统计命中
+- **SIMD 筛选**：AVX-512 / AVX2 / NEON / 标量，运行时分派，多链交织
+- **三档**：保守 / 默认 / 极限
+- **GUI**：零依赖 Tkinter（`python3 gui.py`，beta）
+- **个人集群**：电脑+服务器+手机分片搜索（`cluster.py`）
+- **CUDA 版**：已包含，明确待测（见 `cuda/`）
 
 ## 出处与署名
 
@@ -141,6 +171,14 @@ python3 extract_intervals.py \
 - 只适用于随机采样：温度 0 不消耗抽签，没有种子可找。
 - 不建模语法约束（grammar）和 logit bias。
 - 抽签模型在 libstdc++ 构建上验证过，见平台注意事项。
+
+
+## 参与贡献
+
+欢迎 issue 和 PR。尤其需要：MSVC/libc++ 构建的 llama.cpp 抽签模型
+验证报告（`--verify-seed`）、NEON/Windows/macOS 测试结果、测通的
+CUDA 构建。提交前跑 `./build/seed-search --selftest` 和 `tests/`
+里的合成测试。
 
 ## 许可证
 
