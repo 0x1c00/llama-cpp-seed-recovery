@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If you use this tool, please cite the paper that introduced the method."
+title: "llama-cpp-seed-recovery"
+type: software
+authors:
+  - alias: 0x1c00
+license: MIT
+references:
+  - type: article
+    title: "Steganography Without Modification: Hidden Communication via LLM Seeds"
+    authors:
+      - family-names: "Mächtle"
+        given-names: "Felix"
+      - family-names: "Sander"
+        given-names: "Jonas"
+      - family-names: "Berndt"
+        given-names: "Sebastian"
+      - family-names: "Weimar"
+        given-names: "Ben"
+      - family-names: "Loose"
+        given-names: "Nils"
+      - family-names: "Eisenbarth"
+        given-names: "Thomas"
+    identifiers:
+      - type: other
+        value: "arXiv:2606.09135"
