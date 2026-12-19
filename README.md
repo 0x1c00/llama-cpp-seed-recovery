@@ -17,6 +17,24 @@ about a minute; on a desktop, seconds to a minute. No GPU needed.
 
 [中文说明](README.zh-CN.md)
 
+
+## One command / for AI agents
+
+Humans: `recover.py` runs extract + search and prints a JSON summary.
+
+```bash
+python3 recover.py --server http://127.0.0.1:8080 \
+    --prompt-file prompt.txt --target-file reply.txt \
+    --temperature 0.7 --top-k 20 --top-p 0.9 --min-p 0.05
+```
+
+AI agents: `mcp_server.py` is a zero-dependency MCP stdio server
+(`recover_seed`, `search_seed`, `verify_seed`, `gguf_vocab`).
+Register `{"mcpServers": {"seed-recovery": {"command": "python3",
+"args": ["/path/to/mcp_server.py"]}}}`. See `AGENTS.md` for the
+agent-facing instructions and verified pitfalls, `llms.txt` for a
+machine-readable index.
+
 ## Credit and relation to prior work
 
 The method — reconstructing per-token sampling intervals and searching
