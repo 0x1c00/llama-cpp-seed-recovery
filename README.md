@@ -214,6 +214,18 @@ multi-turn history, pass exact token ids (`--prompt-tokens`, also on
 `align.py --vocab` can branch-check against every vocabulary piece,
 not just the server's candidate list.
 
+
+Two server-side pitfalls, both verified the hard way: never send
+`"seed": 0` when extracting probabilities — llama-server then
+returns a corrupted `post_sampling_probs` distribution (100% on a
+continuation-byte token); omit the seed field entirely. And keep
+`cache_prompt` off while branching over alignments: cached recurrent
+state (hybrid models like Qwen3.5) bleeds across requests and the
+distributions drift. Punctuation is equally treacherous: an ellipsis
+that looks like `......` may be the single fullwidth `……` token, and
+spaces in a transcript may be real or pure rendering artifacts —
+`align.py` branches over both instead of trusting the transcript.
+
 ## Personal cluster (multiple devices)
 
 Split the search across your own machines — PC, server, phone
