@@ -120,6 +120,14 @@ def main():
     ap.add_argument("--prompt-file", help="read the prompt from a UTF-8 file")
     ap.add_argument("--target", help="observed assistant reply text")
     ap.add_argument("--target-file", help="read the target from a UTF-8 file")
+    ap.add_argument("--prompt-tokens",
+                    help="JSON file with exact prompt token ids (list, or "
+                         "object with prompt_token_ids/token_ids). Use this "
+                         "for multi-turn history: re-tokenizing generated "
+                         "text can change token boundaries and silently "
+                         "invalidate every interval")
+    ap.add_argument("--target-tokens",
+                    help="JSON file with exact target token ids, same format")
     ap.add_argument("--eos", default="<|im_end|>",
                     help="end token text appended to target, '' to skip")
     ap.add_argument("--temperature", type=float, default=0.7)
@@ -144,8 +152,12 @@ def main():
     if args.temperature <= 0:
         raise SystemExit("temperature must be > 0: greedy decoding consumes "
                          "no PRNG draws, so there is no seed to recover")
-    prompt = read_arg_text(args.prompt, args.prompt_file, "prompt")
-    target = read_arg_text(args.target, args.target_file, "target")
+    prompt = None
+    if not args.prompt_tokens:
+        prompt = read_arg_text(args.prompt, args.prompt_file, "prompt")
+    target = ""
+    if not args.target_tokens:
+        target = read_arg_text(args.target, args.target_file, "target")
     server = args.server.rstrip("/")
     n_probs = args.n_probs or max(32, args.top_k)
 
@@ -157,15 +169,33 @@ def main():
         if val is not None:
             extra[name] = val
 
-    prompt_tokens = tokenize(server, prompt, args.api_key, parse_special=True)
-    target_tokens = tokenize(server, target, args.api_key)
-    seq = [t["id"] for t in target_tokens]
-    pieces = [t["piece"] for t in target_tokens]
+    def load_ids(path):
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            for key in ("prompt_token_ids", "target_token_ids", "token_ids"):
+                if key in data:
+                    return [int(x) for x in data[key]]
+            raise SystemExit(f"{path}: no token id list found")
+        return [int(x) for x in data]
+
+    if args.prompt_tokens:
+        pids = load_ids(args.prompt_tokens)
+    else:
+        prompt_tokens = tokenize(server, prompt, args.api_key,
+                                 parse_special=True)
+        pids = [t["id"] for t in prompt_tokens]
+    if args.target_tokens:
+        seq = load_ids(args.target_tokens)
+        pieces = [f"<{tid}>" for tid in seq]
+    else:
+        target_tokens = tokenize(server, target, args.api_key)
+        seq = [t["id"] for t in target_tokens]
+        pieces = [t["piece"] for t in target_tokens]
     if args.eos:
         eos_tokens = tokenize(server, args.eos, args.api_key, parse_special=True)
         seq += [t["id"] for t in eos_tokens]
         pieces += [t["piece"] for t in eos_tokens]
-    pids = [t["id"] for t in prompt_tokens]
 
     intervals = []
     missing = []
@@ -218,6 +248,8 @@ def main():
         "information_bits": bits,
         "expected_false_survivors_in_2_32": 2 ** (32 - bits),
         "missing": missing,
+        "prompt_token_ids": pids,
+        "target_token_ids": seq,
         "intervals": intervals,
     }
     text = json.dumps(out, ensure_ascii=False, indent=1)
