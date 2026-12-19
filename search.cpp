@@ -655,6 +655,7 @@ static int selftest() {
 int main(int argc, char** argv) {
     if (argc >= 2 && strcmp(argv[1], "--selftest") == 0) return selftest();
     bool score_mode = false;
+    double widen = 0.0;
     const char* profile = "default";
     {
         int w = 1;
@@ -662,6 +663,8 @@ int main(int argc, char** argv) {
             if (strcmp(argv[r], "--score") == 0) score_mode = true;
             else if (strncmp(argv[r], "--profile=", 10) == 0) profile = argv[r] + 10;
             else if (strcmp(argv[r], "--profile") == 0 && r + 1 < argc) profile = argv[++r];
+            else if (strncmp(argv[r], "--widen=", 8) == 0) widen = atof(argv[r] + 8);
+            else if (strcmp(argv[r], "--widen") == 0 && r + 1 < argc) widen = atof(argv[++r]);
             else argv[w++] = argv[r];
         }
         argc = w;
@@ -692,10 +695,24 @@ int main(int argc, char** argv) {
             "                 leading tokens (default 16)\n"
             "  offset:    draw shift, token i checked against draw i+offset\n"
             "                 (default 0; try -1/+1 if tokenization may differ)\n"
+            "  --widen=EPS: widen every interval by EPS on both sides before\n"
+            "             scanning. Use when extraction-time distributions are\n"
+            "             systematically shifted vs generation time (prefill vs\n"
+            "             incremental numeric drift, hybrid recurrent models):\n"
+            "             try 0.02, then 0.05, and replay-verify candidates.\n"
+            "             Wider intervals = more false candidates, same speed.\n"
             "  %s --selftest\n", argv[0], argv[0]);
         return argc < 4 ? 2 : 0;
     }
     auto intervals = load_intervals(argv[1]);
+    if (widen > 0) {
+        for (auto& iv : intervals) {
+            iv.lo = iv.lo > widen ? iv.lo - widen : 0.0;
+            iv.hi = iv.hi + widen < 1.0 ? iv.hi + widen : 1.0;
+        }
+        fprintf(stderr, "widened %zu intervals by %.4f per side\n",
+                intervals.size(), widen);
+    }
     uint64_t start = strtoull(argv[2], nullptr, 10);
     uint64_t end = strtoull(argv[3], nullptr, 10);
     int threads = argc >= 5 ? atoi(argv[4]) : 0;
