@@ -1,0 +1,14 @@
+# llama-cpp-seed-recovery
+> Recover the 32-bit sampling seed behind a known llama.cpp output:
+> full 2^32 search on CPU (AVX-512/AVX2/NEON), no GPU. Exact mode,
+> unknown-prompt score mode, alignment branching, personal cluster,
+> GUI, MCP server for AI agents. MIT. Method: arXiv:2606.09135.
+- README.md: full docs (English)
+- README.zh-CN.md: full docs (Chinese)
+- AGENTS.md: instructions for AI agents
+- recover.py: one-command pipeline, JSON summary out
+- mcp_server.py: MCP stdio server (recover_seed, search_seed,
+  verify_seed, gguf_vocab)
+- extract_intervals.py / align.py / gguf_vocab.py: interval extraction
+- search.cpp: SIMD seed searcher (--score, --widen, --profile)
+- cluster.py: multi-device sharded search
