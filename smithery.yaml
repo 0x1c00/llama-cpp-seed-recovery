@@ -1,0 +1,8 @@
+# Smithery MCP registry listing (https://smithery.ai)
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties: {}
+  commandFunction: |-
+    () => ({ command: 'python3', args: ['mcp_server.py'] })
