@@ -194,6 +194,26 @@ cite it.
 
 A zero-dependency Tkinter GUI (beta) wraps the two steps: `python3 gui.py`.
 
+
+## Ambiguous transcripts and token boundaries
+
+Exact extraction assumes the reply text is byte-exact **and** that
+re-tokenizing it reproduces generation-time token boundaries. Both
+break in practice: screenshots blur fullwidth/halfwidth punctuation
+(`～` vs `~`) and invent spaces, and re-tokenizing generated text can
+merge tokens differently than generation did (verified: a reply with
+"耳朵尖" re-tokenizes "耳朵" as one token, after which the true
+continuation is unreachable — text equality is not token equality).
+
+`align.py` branches over every candidate token matching the observed
+text instead of guessing, emitting one interval file per alignment;
+scan them all and keep the one with a long-prefix/full match. For
+multi-turn history, pass exact token ids (`--prompt-tokens`, also on
+`extract_intervals.py`) and never re-tokenize generated turns.
+`gguf_vocab.py` extracts the model vocabulary from the GGUF file so
+`align.py --vocab` can branch-check against every vocabulary piece,
+not just the server's candidate list.
+
 ## Personal cluster (multiple devices)
 
 Split the search across your own machines — PC, server, phone
