@@ -132,9 +132,11 @@ def align(server, api_key, pids, target, params, n_probs,
     def distribution(seq):
         key = tuple(seq)
         if key not in cache:
-            body = {"prompt": pids + list(seq), "seed": 0,
+            # NOTE: no "seed" field — seed=0 corrupts the returned
+            # post_sampling_probs distribution on llama-server.
+            body = {"prompt": pids + list(seq),
                     "n_predict": 1, "n_probs": n_probs,
-                    "post_sampling_probs": True, "cache_prompt": True}
+                    "post_sampling_probs": True, "cache_prompt": False}
             body.update(params)
             res = post(server, "/completion", body, api_key)
             if "completion_probabilities" not in res:
