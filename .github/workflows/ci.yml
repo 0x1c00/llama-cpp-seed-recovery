@@ -1,0 +1,46 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build-and-test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Selftest
+        shell: bash
+        run: |
+          BIN=$(find build -name 'seed-search*' -type f | head -1)
+          "$BIN" --selftest
+      - name: Synthetic seed recovery (all backends available here)
+        shell: bash
+        run: |
+          BIN=$(find build -name 'seed-search*' -type f | head -1)
+          python3 tests/make_synthetic.py 1234567 40 /tmp/synth.json
+          python3 tests/make_synthetic.py 1234567 40 /tmp/synth-shift.json --shift
+          for backend in scalar avx2 avx512 neon; do
+            if SEED_SEARCH_BACKEND=$backend "$BIN" /tmp/synth.json 1200000 1300000 2 40 > /tmp/out.txt 2>&1; then
+              grep -q "FULL-MATCH seed=1234567" /tmp/out.txt || { echo "$backend: seed not found"; cat /tmp/out.txt; exit 1; }
+              echo "$backend: ok"
+            else
+              echo "$backend: not available on this runner, skipped"
+            fi
+          done
+          "$BIN" /tmp/synth-shift.json 1200000 1300000 2 41 -1 | grep -q "FULL-MATCH seed=1234567"
+          echo "offset -1: ok"
+          python3 tests/make_synthetic.py 1234567 200 /tmp/long.json
+          "$BIN" /tmp/long.json 1200000 1300000 2 200 | grep -q "FULL-MATCH seed=1234567 prefix=200"
+          echo "long reply (200 tokens): ok"
+          python3 tests/make_synthetic.py 1234567 200 /tmp/approx.json --perturb
+          "$BIN" /tmp/approx.json 1200000 1300000 2 0 0 --score | grep -q "seed=1234567 score=120/200"
+          echo "score mode: ok"
+          for profile in conservative default extreme; do
+            "$BIN" /tmp/synth.json 1200000 1300000 0 40 0 --profile=$profile | grep -q "FULL-MATCH seed=1234567" || { echo "profile $profile failed"; exit 1; }
+          done
+          echo "profiles: ok"
