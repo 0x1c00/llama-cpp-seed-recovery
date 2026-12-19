@@ -1,0 +1,199 @@
+# llama-cpp-seed-recovery
+
+Recover the 32-bit sampling seed behind a known [llama.cpp](https://github.com/ggml-org/llama.cpp)
+output — without running the model once per candidate seed.
+
+You give it the exact prompt, the exact reply text, and the sampling
+parameters that were used. It rebuilds the probability interval each
+observed token was sampled from, then brute-forces all 2^32 seeds by
+simulating only the PRNG. On a modest CPU VM the full space takes
+about a minute; on a desktop, seconds to a minute. No GPU needed.
+
+[中文说明](README.zh-CN.md)
+
+## Credit and relation to prior work
+
+The method — reconstructing per-token sampling intervals and searching
+the seed space against them — comes from the paper
+**"Steganography Without Modification: Hidden Communication via LLM Seeds"**
+(Felix Mächtle, Jonas Sander, Sebastian Berndt, Ben Weimar, Nils Loose,
+Thomas Eisenbarth; [arXiv:2606.09135](https://arxiv.org/abs/2606.09135)),
+whose [reference repository](https://github.com/UzL-ITS/Hidden-Communication-via-LLM-Seeds)
+is a minimal `transformers` example. Please cite the paper if you use
+this tool (see `CITATION.cff`).
+
+This repository is an **independent implementation** for the llama.cpp
+stack; it contains no code from that repository. Differences from the
+minimal example:
+
+| | Reference example | This tool |
+|---|---|---|
+| Inference stack | `transformers`, sampler reimplemented | real llama.cpp via `llama-server` |
+| Search space | 16-bit (65,536 seeds), pure Python | full 32-bit (4.29 B seeds), SIMD C++ |
+| Sampler chain | top-k/top-p, `top_p = 1` in the example | whatever llama.cpp applied: top-k, top-p < 1, min-p, temperature, penalties, … via `post_sampling_probs` |
+| Prompt | unknown-prompt setting, statistical hit counting with ±1 offsets | both: known-prompt exact matching, and `--score` unknown-prompt hit counting with draw offset |
+| Hardware | CPU Python (~0.5 ms/seed); paper uses CUDA | CPU SIMD, no GPU: AVX-512 / AVX2 / NEON / scalar |
+
+Exact mode assumes you know the prompt and the exact tokenization of
+the reply; then the true seed matches every interval, and a 24-token
+reply (~45 bits) already pins it down uniquely. If you do not know the
+prompt, extract intervals under an empty/wrong prompt and use
+`--score`: the intervals are approximate, so the true seed appears as
+a statistical outlier in hit count instead of a perfect match. That
+needs a long reply (a few hundred tokens) to separate from chance.
+
+## How it works
+
+1. `extract_intervals.py` teacher-forces the observed reply through
+   `llama-server` (`n_probs` + `post_sampling_probs`) and records, for
+   each token, the cumulative-probability interval `[lo, hi)` it was
+   sampled from after the full sampler chain.
+2. `seed-search` (from `search.cpp`) tests every seed by simulating
+   only `std::mt19937`: a seed matches iff every draw lands in the
+   observed token's interval.
+
+Key llama.cpp details, validated empirically on build b13489:
+
+- Each generated token consumes **two** `std::mt19937` outputs, and the
+  uniform variate is `u = (out[2i+1] + out[2i] / 2^32) / 2^32`
+  (`std::discrete_distribution` fed by `generate_canonical<double>`,
+  libstdc++). Single-candidate positions still consume their draw.
+- llama.cpp's default `min_p = 0.05` is in the chain even if you never
+  set it. Parameters passed to the extractor must match the original
+  generation exactly, including defaults.
+- `llama-cli` resets the sampler before each user turn, so each turn
+  of an unseeded session has its own independent random seed. Recover
+  turns one at a time, feeding each recovered reply into the next
+  turn's prompt.
+
+### Speed tricks
+
+- Output `k` of mt19937 only needs seeded state words up to
+  `mt[k+397]`, so the seeding recurrence is generated lazily and most
+  seeds die on the first token after ~399 steps instead of the full
+  624-word init + twist.
+- SIMD screening checks batches of seeds at once against the first
+  few intervals (how many is chosen adaptively from interval widths),
+  with bounds widened by 1 ulp so there are no false negatives;
+  survivors are rechecked exactly with a full mt19937 stream.
+- The seeding recurrence is a serial dependency chain, so several
+  SIMD batches run interleaved in lockstep to hide multiply latency.
+  Profiles: `--profile=conservative` (2 chains, half the threads),
+  `default` (8 chains, all threads), `extreme` (16 chains, all
+  threads). `SEED_SEARCH_CHAINS=1|2|4|8|16|32` overrides for tuning.
+- Multithreaded over seed-range chunks, with progress and ETA.
+
+Measured single-threaded on a small VM (AVX-512, batch = chains × 16):
+1 chain 7.6 M seeds/s, 2 → 14 M, 4 → 26 M, 8 → 34–43 M,
+16 → ~54 M, 32 → ~43 M (register spills). AVX2 peaks around
+27 M seeds/s at 16–32 chains. With 4 threads the same VM does
+~21 M (conservative), ~62 M (default), ~74 M seeds/s (extreme), so
+the full 2^32 space is roughly a minute there. The structural floor
+remains ~400 serial recurrence steps per seed; a GPU port is in
+`cuda/` but is **untested** (written without GPU access — see
+`cuda/README.md`).
+
+## Platform support
+
+The searcher builds and runs on Linux, macOS, and Windows, on x86-64
+and ARM64 (CI covers all three OSes). On GCC/Clang x86-64 one binary
+dispatches AVX-512 → AVX2 → scalar at runtime; ARM64 uses NEON; MSVC
+picks the backend at compile time (`-DSEED_MSVC_ARCH=AVX2|AVX512|NONE`).
+Force a backend with `SEED_SEARCH_BACKEND=scalar|avx2|avx512|neon`.
+
+One caveat: the *draw model* above is validated against a libstdc++
+llama.cpp build (typical Linux, MinGW). llama.cpp built with MSVC or
+libc++ (typical Windows/macOS binaries) uses a different
+`std::discrete_distribution` implementation and may consume draws
+differently. Before trusting a full scan against such a build,
+generate a reply with a known seed and check it:
+
+```bash
+python3 extract_intervals.py ... --verify-seed 42
+# want: verify seed=42: N/N intervals hit (draw model OK)
+```
+
+If it mismatches, please open an issue with your llama.cpp build info.
+
+## Usage
+
+Build:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+./build/seed-search --selftest
+```
+
+Extract intervals from a running `llama-server` (same model file and
+quantization as the original run):
+
+```bash
+python3 extract_intervals.py \
+    --server http://127.0.0.1:8080 \
+    --prompt-file prompt.txt \
+    --target-file reply.txt \
+    --temperature 0.7 --top-k 20 --top-p 0.9 --min-p 0.05 \
+    --out intervals.json
+```
+
+`--prompt` is the full raw prompt including chat-template markup.
+The extractor reports the information content in bits; under ~40 bits
+expect false survivors, so prefer a longer reply.
+
+Search:
+
+```bash
+./build/seed-search intervals.json 0 4294967296        # full space, default profile
+./build/seed-search intervals.json 0 4294967296 --profile=extreme
+./build/seed-search intervals.json 0 4294967296 --profile=conservative
+./build/seed-search intervals.json 0 4294967296 8 16   # 8 threads, report >=16-token matches
+./build/seed-search intervals.json 0 4294967296 0 16 -1  # draw offset -1
+./build/seed-search intervals.json 0 4294967296 --score  # unknown prompt: top-10 by hit count
+```
+
+Candidates matching at least `report_prefix` leading tokens are
+printed as they are found; a full match prints `FULL-MATCH`. Near
+misses are diagnostic gold: if the best candidate matches 22/24
+tokens, your transcription of the last tokens is probably wrong
+(e.g. fullwidth `～` vs halfwidth `~` — a real case). Verify a
+recovered seed by replaying it through llama.cpp and comparing the
+reply byte for byte.
+
+## Limitations
+
+- Exact mode needs the known prompt and exact tokenization. Score
+  mode relaxes the prompt but needs a long reply and is slower per
+  seed (it evaluates up to 512 tokens for every seed).
+- Sampler parameters must still be known or guessed: try the common
+  presets (llama.cpp defaults, your chat UI's defaults) as separate
+  extraction + search runs.
+- Stochastic sampling only: temperature 0 consumes no draws.
+- Grammar-constrained or logit-biased generation is not modelled.
+- Draw model validated on libstdc++ builds; see the platform caveat.
+
+## License
+
+MIT — see `LICENSE`. The method is from the paper cited above; please
+cite it.
+
+A zero-dependency Tkinter GUI (beta) wraps the two steps: `python3 gui.py`.
+
+## Personal cluster (multiple devices)
+
+Split the search across your own machines — PC, server, phone
+(Termux) — with `cluster.py`. One device coordinates, each device
+runs a worker with its own compiled `seed-search`; workers pull
+seed-range chunks over HTTP, leases expire if a device drops off,
+and coordinator state resumes after restart.
+
+```bash
+# coordinator (LAN/Tailscale reachable)
+python3 cluster.py serve --intervals intervals.json --host 0.0.0.0
+# each worker device
+python3 cluster.py worker --coordinator http://<host>:8765 \
+    --token <printed-by-coordinator> --binary ./build/seed-search
+```
+
+Keep the coordinator on your LAN or Tailscale network only; the
+token is the only access control.
