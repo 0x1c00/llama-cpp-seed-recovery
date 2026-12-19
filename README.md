@@ -265,13 +265,21 @@ spaces in a transcript may be real or pure rendering artifacts —
 `align.py` branches over both instead of trusting the transcript.
 
 
-Extraction-time distributions can also be **systematically shifted**
-vs generation time: full prefill vs token-by-token generation take
-different numeric paths, and hybrid recurrent models (Qwen3.5)
-drift. Verified case: best prefix 19/45 exact, 28/45 with intervals
-widened 0.02 per side, 31/45 at 0.05. `seed-search --widen=EPS`
-widens every interval before scanning (try 0.02, then 0.05; more
-false candidates, same speed — replay-verify). Template ambiguity
+Extraction-time distributions can also differ from generation time:
+full prefill vs token-by-token generation take different numeric
+paths, and hybrid recurrent models (Qwen3.5) drift. Verified case:
+the true seed matched only 41/45 exact intervals (four positions
+drifted, one by 0.249), yet was unique in the full 2^32 space under
+`--score` (next best 38/45), and held out on tokens not used for
+screening. So **`--score` is the primary tolerant mode** when exact
+matching fails. `seed-search --widen=EPS` also exists, but widening
+raises the best prefix mechanically: in that same case the best
+prefix rose 19/45 → 28/45 (EPS 0.02) → 31/45 (EPS 0.05), which is
+exactly random-seed level (expected ≈4.9 / 0.5 / 1.5 seeds reaching
+those prefixes), not evidence the true seed is emerging. Before
+treating any widened candidate as signal, compare its prefix
+information against the random baseline 2^(32−bits), then
+replay-verify or check hold-out tokens. Template ambiguity
 (think block in/out of history, truncated reply stored with/without
 EOS, BOS on/off) is enumerated with `align.py --prompt-variants`,
 one interval set per variant.
