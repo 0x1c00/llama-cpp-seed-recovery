@@ -58,6 +58,26 @@ AI 用：`mcp_server.py` 是零依赖 MCP stdio 服务器
 "args": ["/path/to/mcp_server.py"]}}}`。agent 说明见 `AGENTS.md`，
 机器可读索引见 `llms.txt`。
 
+
+## 集成渠道
+
+同一个核心，多个入口，按你的技术栈选：
+
+| 渠道 | 入口 | 给谁 |
+|---|---|---|
+| 一键命令 | `recover.py`（JSON 输出） | 人、脚本 |
+| MCP | `mcp_server.py`（stdio） | AI agent |
+| REST API | `api_server.py`（`/recover` `/search` `/verify`） | 网页、机器人、任何程序 |
+| GUI | `gui.py`（Tkinter） | 桌面 |
+| 集群 | `cluster.py` 协调者/worker | 多设备 |
+| Docker | `Dockerfile`（默认 API，可切 MCP） | 部署 |
+| pip | `pyproject.toml`（`seed-recover` 等命令） | Python 生态 |
+| GitHub Action | `action.yml` 复合 Action | 其他仓库的 CI |
+| 类库 | 区间 JSON + `seed-search` CLI | 嵌入其他工具 |
+
+REST API 和集群协调者会跑本地子进程：只绑本地/局域网/Tailscale，
+设令牌，绝不暴露公网。
+
 ## 出处与署名
 
 方法——重建每个 token 的采样区间、再对种子空间逐个验证——来自论文
