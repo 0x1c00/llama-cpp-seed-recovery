@@ -65,6 +65,14 @@ TOOLS = [
                           "description": "interval widening for distribution shift, try 0.02/0.05"},
                 "profile": {"type": "string", "default": "default",
                             "enum": ["conservative", "default", "extreme"]},
+                "extra_params": {"type": "object",
+                                 "description": "extra sampler params "
+                                                "with llama-server "
+                                                "field names, e.g. "
+                                                "{dry_multiplier: 0.8, "
+                                                "mirostat: 2, grammar: "
+                                                "'...', logit_bias: "
+                                                "[[15043, 1.0]]}"},
             },
             "required": ["target"],
         },
@@ -187,6 +195,9 @@ def call_tool(name, args):
             cmd.append("--align")
         if args.get("auto"):
             cmd.append("--auto")
+        if args.get("extra_params"):
+            cmd += ["--extra-params-json",
+                    json.dumps(args["extra_params"])]
         if args.get("widen"):
             cmd += ["--widen", str(args["widen"])]
         code, out, err = run(cmd)

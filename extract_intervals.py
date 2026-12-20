@@ -101,6 +101,81 @@ def verify_seed(intervals, seed):
     return hits, len(intervals)
 
 
+# Optional sampler parameters passed through to llama-server verbatim.
+# The sampler chain itself runs server-side (post_sampling_probs is the
+# distribution after the whole chain), so supporting a sampler means
+# forwarding its parameters exactly, not reimplementing it here.
+# Only explicitly set parameters are sent, so server defaults stay in
+# effect otherwise.  Caveat: mirostat is stateful (its mu adapts per
+# generated token); teacher-forcing each position as an independent
+# request may not reproduce that state evolution, so intervals under
+# mirostat carry extra uncertainty (diagnose.py warns about this).
+SAMPLER_PARAMS = [
+    ("repeat-penalty", float), ("repeat-last-n", int),
+    ("presence-penalty", float), ("frequency-penalty", float),
+    ("typical-p", float), ("xtc-probability", float),
+    ("xtc-threshold", float), ("dynatemp-range", float),
+    ("dynatemp-exponent", float), ("top-n-sigma", float),
+    ("dry-multiplier", float), ("dry-base", float),
+    ("dry-allowed-length", int), ("dry-penalty-last-n", int),
+    ("mirostat", int), ("mirostat-tau", float), ("mirostat-eta", float),
+]
+
+
+def add_sampler_args(ap):
+    """Add the optional sampler pass-through flags to a parser."""
+    for name, typ in SAMPLER_PARAMS:
+        ap.add_argument("--" + name, type=typ, default=None)
+    ap.add_argument("--dry-sequence-breaker", action="append", default=None,
+                    help="DRY sequence breaker string (repeatable)")
+    ap.add_argument("--grammar", default=None,
+                    help="GBNF grammar string used in the original run")
+    ap.add_argument("--grammar-file", default=None,
+                    help="read the GBNF grammar from this file")
+    ap.add_argument("--json-schema", default=None,
+                    help="JSON schema string used in the original run "
+                         "(server converts it to a grammar)")
+    ap.add_argument("--logit-bias", default=None,
+                    help="logit bias as JSON list of [token_id, bias] "
+                         "pairs, e.g. '[[15043, 1.0]]'")
+    ap.add_argument("--samplers", default=None,
+                    help="sampler order string, e.g. "
+                         "'penalties;dry;top_k;top_p;min_p;temperature'")
+
+
+def collect_sampler_params(args):
+    """Sampler parameters explicitly set on the command line, as the
+    JSON fields llama-server expects."""
+    extra = {}
+    for name, _ in SAMPLER_PARAMS:
+        key = name.replace("-", "_")
+        val = getattr(args, key, None)
+        if val is not None:
+            extra[key] = val
+    if getattr(args, "dry_sequence_breaker", None):
+        extra["dry_sequence_breakers"] = args.dry_sequence_breaker
+    grammar = getattr(args, "grammar", None)
+    if getattr(args, "grammar_file", None):
+        with open(args.grammar_file, encoding="utf-8") as f:
+            grammar = f.read()
+    if grammar is not None:
+        extra["grammar"] = grammar
+    if getattr(args, "json_schema", None) is not None:
+        try:
+            extra["json_schema"] = json.loads(args.json_schema)
+        except json.JSONDecodeError:
+            extra["json_schema"] = args.json_schema
+    if getattr(args, "logit_bias", None) is not None:
+        try:
+            extra["logit_bias"] = json.loads(args.logit_bias)
+        except json.JSONDecodeError:
+            raise SystemExit("--logit-bias must be JSON, e.g. "
+                             "'[[15043, 1.0]]'")
+    if getattr(args, "samplers", None) is not None:
+        extra["samplers"] = args.samplers
+    return extra
+
+
 def read_arg_text(value, file_value, name):
     if file_value:
         with open(file_value, encoding="utf-8") as f:
@@ -139,14 +214,7 @@ def main():
     ap.add_argument("--verify-seed", type=int, default=None,
                     help="check intervals against this known seed and report hits")
     ap.add_argument("--out", default="-")
-    # Optional sampler parameters: only sent when explicitly set, so the
-    # server's own defaults stay in effect otherwise.
-    for name, typ in [("repeat-penalty", float), ("repeat-last-n", int),
-                      ("presence-penalty", float), ("frequency-penalty", float),
-                      ("typical-p", float), ("xtc-probability", float),
-                      ("xtc-threshold", float), ("dynatemp-range", float),
-                      ("dynatemp-exponent", float)]:
-        ap.add_argument("--" + name, type=typ, default=None)
+    add_sampler_args(ap)
     args = ap.parse_args()
 
     if args.temperature <= 0:
@@ -161,13 +229,7 @@ def main():
     server = args.server.rstrip("/")
     n_probs = args.n_probs or max(32, args.top_k)
 
-    extra = {}
-    for name in ["repeat_penalty", "repeat_last_n", "presence_penalty",
-                 "frequency_penalty", "typical_p", "xtc_probability",
-                 "xtc_threshold", "dynatemp_range", "dynatemp_exponent"]:
-        val = getattr(args, name)
-        if val is not None:
-            extra[name] = val
+    extra = collect_sampler_params(args)
 
     def load_ids(path):
         with open(path, encoding="utf-8") as f:

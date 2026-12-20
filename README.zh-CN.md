@@ -226,7 +226,16 @@ python3 extract_intervals.py \
 - 采样参数仍需已知或猜测：拿常见预设（llama.cpp 默认、你聊天界面的默认）
   逐个组合提取+搜索。
 - 只适用于随机采样：温度 0 不消耗抽签，没有种子可找。
-- 不建模语法约束（grammar）和 logit bias。
+- 采样链在服务端执行，所以支持某个采样器等于把它的参数原样透传：
+  DRY（`--dry-multiplier` 等）、mirostat、grammar/JSON schema、
+  logit bias、采样器顺序都是 `extract_intervals.py`、`align.py`、
+  `recover.py` 的透传参数（MCP 用 `extra_params`）。注意 mirostat
+  是有状态的（mu 逐 token 自适应），teacher-forcing 提取未必能
+  复现其状态演化；`diagnose.py` 会警告，此时必须用打分模式并
+  回放验证。
+- SIMD 后端的 `best_prefix` 是下界（只有通过筛选的种子才精确
+  检查）；scalar 后端的是精确值。full match 与筛选长度以上的
+  候选在各后端一致，由 `tests/test_differential.py` 保证。
 - 抽签模型在 libstdc++ 构建上验证过，见平台注意事项。
 
 

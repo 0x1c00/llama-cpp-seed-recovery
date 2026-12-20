@@ -241,7 +241,18 @@ reply byte for byte.
   presets (llama.cpp defaults, your chat UI's defaults) as separate
   extraction + search runs.
 - Stochastic sampling only: temperature 0 consumes no draws.
-- Grammar-constrained or logit-biased generation is not modelled.
+- The sampler chain runs server-side, so supporting a sampler means
+  forwarding its parameters exactly: DRY (`--dry-multiplier` etc.),
+  mirostat, grammar/JSON schema, logit bias and sampler order are
+  pass-through flags on `extract_intervals.py`, `align.py` and
+  `recover.py` (or `extra_params` via MCP). Caveat: mirostat is
+  stateful (its mu adapts per token) and teacher-forced extraction
+  may not reproduce that evolution; `diagnose.py` warns, and score
+  mode + replay verification are essential there.
+- `best_prefix` from a SIMD backend is a lower bound (only screen
+  survivors are exact-checked); the scalar backend's is exact. Full
+  matches and candidates at/above the screen length agree across
+  backends, enforced by `tests/test_differential.py`.
 - Draw model validated on libstdc++ builds; see the platform caveat.
 
 

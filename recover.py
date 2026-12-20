@@ -30,6 +30,8 @@ import sys
 import tempfile
 
 import diagnose as diagnose_mod
+from extract_intervals import (SAMPLER_PARAMS, add_sampler_args,
+                               collect_sampler_params)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -86,6 +88,12 @@ def main():
     ap.add_argument("--start", type=int, default=0)
     ap.add_argument("--end", type=int, default=4294967296)
     ap.add_argument("--keep-intervals", help="copy intervals JSON here")
+    add_sampler_args(ap)  # DRY / mirostat / grammar / logit bias / ...
+    ap.add_argument("--extra-params-json", default=None,
+                    help="extra sampler params as a JSON object with "
+                         "llama-server field names, e.g. "
+                         "{dry_multiplier: 0.8, mirostat: 2}; "
+                         "explicit flags above take precedence")
     args = ap.parse_args()
 
     binary = find_binary(args.binary)
@@ -96,6 +104,21 @@ def main():
               "--min-p", str(args.min_p)]
     if args.api_key:
         common += ["--api-key", args.api_key]
+    # Forward sampler pass-through parameters to extract/align.
+    sampler = {}
+    if args.extra_params_json:
+        sampler.update(json.loads(args.extra_params_json))
+    sampler.update(collect_sampler_params(args))
+    for key, val in sampler.items():
+        flag = "--" + key.replace("_", "-")
+        if key == "dry_sequence_breakers":
+            for breaker in val:
+                common += ["--dry-sequence-breaker", str(breaker)]
+        elif key in ("logit_bias", "json_schema"):
+            common += [flag, val if isinstance(val, str)
+                       else json.dumps(val)]
+        else:
+            common += [flag, str(val)]
     for flag, val in [("--prompt", args.prompt),
                       ("--prompt-file", args.prompt_file),
                       ("--prompt-tokens", args.prompt_tokens),

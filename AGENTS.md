@@ -40,6 +40,10 @@ defaults never set (llama.cpp min_p=0.05 is in the chain by default).
 - MSVC/libc++ llama.cpp builds may consume draws differently:
   `--verify-seed` with a known-seed sample before a full scan.
 - Temperature 0 = greedy = no draws = nothing to recover.
+- Sampler chain is server-side: DRY/mirostat/grammar/logit-bias are
+  pass-through flags (recover.py `--dry-multiplier` etc. or
+  `--extra-params-json`), never reimplemented client-side. Mirostat
+  is stateful; extraction may not reproduce its mu evolution.
 - Replay diverges: FIRST diff your prompt against the original
   record character by character (one extra character cost 62
   variants + two external reviews in a verified case; fixing it

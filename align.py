@@ -48,6 +48,8 @@ import sys
 import urllib.error
 import urllib.request
 
+from extract_intervals import add_sampler_args, collect_sampler_params
+
 EQUIV = {
     "～": "~", "…": "...", "？": "?", "！": "!", "，": ",", "（": "(",
     "）": ")", "。": ".", "：": ":", "；": ";", "“": '"', "”": '"',
@@ -209,6 +211,7 @@ def main():
     ap.add_argument("--min-p", type=float, default=0.05)
     ap.add_argument("--n-probs", type=int, default=0,
                     help="candidates to request (0 = auto: max(32, top_k))")
+    add_sampler_args(ap)
     ap.add_argument("--max-nodes", type=int, default=4000)
     ap.add_argument("--max-alignments", type=int, default=10)
     ap.add_argument("--out-prefix", required=True)
@@ -247,6 +250,7 @@ def main():
             vocab = json.load(f)["tokens"]
     params = {"temperature": args.temperature, "top_k": args.top_k,
               "top_p": args.top_p, "min_p": args.min_p}
+    params.update(collect_sampler_params(args))
     n_probs = args.n_probs or max(32, args.top_k)
     for variant_name, pids in jobs:
         results, stats = align(server, args.api_key, pids, target, params,
@@ -262,6 +266,8 @@ def main():
             path = f"{args.out_prefix}{suffix}.json"
             with open(path, "w", encoding="utf-8") as f:
                 json.dump({"target": target, "information_bits": bits,
+                           "extra_sampler_params":
+                               collect_sampler_params(args),
                            "variant": variant_name,
                            "prompt_token_ids": pids, "token_ids": seq,
                            "intervals": intervals},
