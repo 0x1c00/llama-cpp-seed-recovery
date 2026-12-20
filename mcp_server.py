@@ -13,8 +13,10 @@ Register in your MCP client, e.g.:
 
 Tools:
   recover_seed     one-shot: prompt+reply+params -> seed candidates
-  extract_intervals  teacher-force intervals to a JSON file
-  align            branch over ambiguous transcription
+                   (+ automatic diagnosis; auto=true for the full
+                   exact -> score -> hold-out ladder)
+  diagnose_seed    identifiability / significance / hold-out report
+                   for an intervals file, with next steps
   search_seed      scan an intervals file (exact/score/widen)
   verify_seed      check intervals against a known seed
   gguf_vocab       extract vocabulary from a GGUF model
@@ -55,12 +57,47 @@ TOOLS = [
                           "description": "unknown-prompt hit counting"},
                 "align": {"type": "boolean", "default": False,
                           "description": "branch over ambiguous transcription"},
+                "auto": {"type": "boolean", "default": False,
+                         "description": "automatic ladder: exact, then "
+                                        "score, then hold-out "
+                                        "confirmation (diagnose.py)"},
                 "widen": {"type": "number", "default": 0.0,
                           "description": "interval widening for distribution shift, try 0.02/0.05"},
                 "profile": {"type": "string", "default": "default",
                             "enum": ["conservative", "default", "extreme"]},
             },
             "required": ["target"],
+        },
+    },
+    {
+        "name": "diagnose_seed",
+        "description": "Automatic diagnosis of an intervals file: "
+                       "information bits vs expected false survivors, "
+                       "family-wise significance of the top score over "
+                       "the searched space, hold-out confirmation, "
+                       "warnings, and concrete next steps. mode=auto "
+                       "runs exact, then score, then hold-out as "
+                       "needed; mode=preflight searches nothing.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "intervals_file": {"type": "string"},
+                "mode": {"type": "string", "default": "preflight",
+                         "enum": ["preflight", "exact", "score", "auto"]},
+                "start": {"type": "integer", "default": 0},
+                "end": {"type": "integer", "default": 4294967296},
+                "widen": {"type": "number", "default": 0.0},
+                "offset": {"type": "integer", "default": 0},
+                "profile": {"type": "string", "default": "default",
+                            "enum": ["conservative", "default",
+                                     "extreme"]},
+                "candidate": {"type": "integer",
+                              "description": "also evaluate this seed"},
+                "verify_seed": {"type": "integer",
+                                "description": "known-seed draw-model "
+                                               "check"},
+            },
+            "required": ["intervals_file"],
         },
     },
     {
@@ -148,10 +185,26 @@ def call_tool(name, args):
             cmd.append("--score")
         if args.get("align"):
             cmd.append("--align")
+        if args.get("auto"):
+            cmd.append("--auto")
         if args.get("widen"):
             cmd += ["--widen", str(args["widen"])]
         code, out, err = run(cmd)
         return out or err
+    if name == "diagnose_seed":
+        sys.path.insert(0, HERE)
+        import diagnose as diagnose_mod
+        with open(args["intervals_file"], encoding="utf-8") as f:
+            data = json.load(f)
+        report = diagnose_mod.diagnose(
+            data, path=args["intervals_file"],
+            mode=args.get("mode", "preflight"),
+            start=args.get("start", 0), end=args.get("end", 4294967296),
+            widen=args.get("widen", 0.0), offset=args.get("offset", 0),
+            profile=args.get("profile", "default"),
+            candidates=[args["candidate"]] if "candidate" in args else (),
+            verify_seed=args.get("verify_seed"))
+        return json.dumps(report, ensure_ascii=False)
     if name == "search_seed":
         binary = find_binary()
         if not binary:

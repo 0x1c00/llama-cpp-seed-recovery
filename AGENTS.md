@@ -6,9 +6,16 @@ seeds simulating only mt19937. Paper: arXiv:2606.09135 (cite it).
 
 ## Fastest path
 - MCP: run `python3 mcp_server.py` (stdio), call `recover_seed`.
-- CLI one-shot: `python3 recover.py --server URL --prompt-file p.txt
-  --target-file r.txt --temperature T --top-k K --top-p P --min-p M`
-  prints JSON summary; exit 0 = full match / >5 sigma top candidate.
+- CLI one-shot: `python3 recover.py --auto --server URL
+  --prompt-file p.txt --target-file r.txt --temperature T --top-k K
+  --top-p P --min-p M` prints JSON summary incl. automatic diagnosis;
+  exit 0 = full match / strong candidate (expected random seeds at
+  or above its score < 0.01 over the searched space).
+- Diagnosis: `python3 diagnose.py intervals.json` (preflight only:
+  bits, expected false survivors, warnings, next steps) or `--auto`
+  (exact -> score -> hold-out confirmation ladder). Judge candidates
+  by the diagnosis verdict, never by raw sigma: >5 sigma is routine
+  noise after searching 2^32 seeds.
 - Build searcher first: `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
   && cmake --build build --config Release && ./build/seed-search --selftest`
 

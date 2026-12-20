@@ -6,7 +6,8 @@
 - README.md: full docs (English)
 - README.zh-CN.md: full docs (Chinese)
 - AGENTS.md: instructions for AI agents
-- recover.py: one-command pipeline, JSON summary out
+- recover.py: one-command pipeline (--auto ladder), JSON summary + diagnosis out
+- diagnose.py: automatic diagnosis (identifiability, family-wise significance, hold-out, next steps)
 - mcp_server.py: MCP stdio server (recover_seed, search_seed,
   verify_seed, gguf_vocab)
 - extract_intervals.py / align.py / gguf_vocab.py: interval extraction

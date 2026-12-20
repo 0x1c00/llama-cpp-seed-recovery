@@ -35,6 +35,7 @@ python3 extract_intervals.py --server http://127.0.0.1:8080 \
 - **打分模式** `--score`：未知提示词，长回复统计命中
 - **SIMD 筛选**：AVX-512 / AVX2 / NEON / 标量，运行时分派，多链交织
 - **三档**：保守 / 默认 / 极限
+- **自动诊断**：`diagnose.py` 判断区间信息量够不够、最高分在全空间搜完后还算不算信号（精确 Poisson-binomial 尾部，不是裸的“>5 sigma”）、hold-out 确认，并给出下一步；`recover.py --auto` 自动走精确→打分→hold-out 阶梯
 - **一键 + MCP**：`recover.py` JSON 流水线；`mcp_server.py` 给 AI agent
 - **GUI**：零依赖 Tkinter（`python3 gui.py`，beta）
 - **对齐分支**：模糊转录与 token 切分歧义（`align.py`、`gguf_vocab.py`）
@@ -60,8 +61,17 @@ python3 recover.py --server http://127.0.0.1:8080 \
     --temperature 0.7 --top-k 20 --top-p 0.9 --min-p 0.05
 ```
 
+拿不准区间到底能不能锁定种子、最高分算不算信号时，先跑诊断：
+
+```bash
+python3 diagnose.py intervals.json          # 只做预检，不搜索
+python3 diagnose.py intervals.json --auto   # 精确 -> 打分 -> hold-out
+python3 recover.py --auto ...               # 同一阶梯，一条命令
+```
+
 AI 用：`mcp_server.py` 是零依赖 MCP stdio 服务器
-（`recover_seed`、`search_seed`、`verify_seed`、`gguf_vocab`），
+（`recover_seed`、`diagnose_seed`、`search_seed`、`verify_seed`、
+`gguf_vocab`），
 注册 `{"mcpServers": {"seed-recovery": {"command": "python3",
 "args": ["/path/to/mcp_server.py"]}}}`。agent 说明见 `AGENTS.md`，
 机器可读索引见 `llms.txt`。

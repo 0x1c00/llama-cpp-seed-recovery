@@ -23,6 +23,7 @@ seed-recovery-api = "api_server:main"
 seed-align = "align:main"
 seed-extract = "extract_intervals:main"
 seed-cluster = "cluster:main"
+seed-diagnose = "diagnose:main"
 gguf-vocab = "gguf_vocab:main"
 
 [project.urls]
@@ -31,4 +32,4 @@ Paper = "https://arxiv.org/abs/2606.09135"
 
 [tool.setuptools]
 py-modules = ["recover", "mcp_server", "api_server", "align",
-              "extract_intervals", "cluster", "gguf_vocab", "gui"]
+              "extract_intervals", "cluster", "gguf_vocab", "gui", "diagnose"]

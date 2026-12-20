@@ -6,23 +6,30 @@
         --temperature 0.7 --top-k 20 --top-p 0.9 --min-p 0.05
 
 Wraps extract_intervals.py + seed-search, prints a JSON summary
-(matches, best candidate, bits, rate) so both humans and scripts /
-AI agents can consume the result without parsing logs. Exit code 0
-iff a full match was found (exact mode) or a top candidate stands
->5 sigma above chance (score mode).
+(matches, best candidate, bits, rate, diagnosis) so both humans and
+scripts / AI agents can consume the result without parsing logs.
+Every run includes an automatic diagnosis (see diagnose.py):
+identifiability in bits, family-wise significance of the top score
+over the whole searched space, and concrete next steps. Exit code 0
+iff a full match was found or the diagnosis calls a candidate strong
+(expected random seeds at or above its score < 0.01 — a bare
+">5 sigma" is not enough after searching billions of seeds).
 
-Options pass through: --score (unknown prompt), --widen EPS
-(systematic distribution shift), --profile, --offset,
---prompt-tokens/--target-tokens (exact ids, multi-turn history),
---align (branch over ambiguous transcription instead of exact text).
+Options pass through: --auto (exact scan, then score scan if exact
+fails, then hold-out confirmation if a candidate looks real),
+--score (unknown prompt), --widen EPS (systematic distribution
+shift), --profile, --offset, --prompt-tokens/--target-tokens
+(exact ids, multi-turn history), --align (branch over ambiguous
+transcription instead of exact text).
 """
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
+
+import diagnose as diagnose_mod
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -67,6 +74,10 @@ def main():
     ap.add_argument("--profile", default="default",
                     choices=["conservative", "default", "extreme"])
     ap.add_argument("--score", action="store_true")
+    ap.add_argument("--auto", action="store_true",
+                    help="automatic ladder: exact scan, score scan if "
+                         "exact fails, hold-out confirmation if a "
+                         "score candidate looks real (diagnose.py)")
     ap.add_argument("--widen", type=float, default=0.0)
     ap.add_argument("--offset", type=int, default=0)
     ap.add_argument("--align", action="store_true",
@@ -121,44 +132,44 @@ def main():
         with open(args.keep_intervals, "w", encoding="utf-8") as f:
             f.write(data)
 
-    summary = {"mode": "score" if args.score else "exact",
+    mode = "auto" if args.auto else "score" if args.score else "exact"
+    summary = {"mode": mode,
                "alignments_searched": len(interval_files),
-               "full_matches": [], "candidates": [], "top": []}
+               "full_matches": [], "candidates": [], "top": [],
+               "diagnoses": []}
     for path in interval_files:
         with open(path, encoding="utf-8") as f:
             meta = json.load(f)
         summary.setdefault("information_bits", meta.get("information_bits"))
-        cmd = [binary, path, str(args.start), str(args.end), "0",
-               "0" if args.score else "16", str(args.offset),
-               "--profile=" + args.profile]
-        if args.widen:
-            cmd.append(f"--widen={args.widen}")
-        if args.score:
-            cmd.append("--score")
-        proc = run(cmd)
-        out = proc.stdout
-        for seed, prefix in re.findall(
-                r"FULL-MATCH seed=(\d+) prefix=(\d+)", out):
-            summary["full_matches"].append(
-                {"seed": int(seed), "prefix": int(prefix), "file": path})
-        for seed, prefix in re.findall(
-                r"candidate seed=(\d+) prefix=(\d+)", out):
-            summary["candidates"].append(
-                {"seed": int(seed), "prefix": int(prefix), "file": path})
-        for seed, score, total, sigma in re.findall(
-                r"seed=(\d+) score=(\d+)/(\d+) \(([\d.]+) sigma", out):
-            summary["top"].append(
-                {"seed": int(seed), "score": int(score),
-                 "total": int(total), "sigma": float(sigma), "file": path})
-        m = re.search(r"rate ([\d.]+)M seeds/s", out)
-        if m:
-            summary["rate_m_seeds_per_s"] = float(m.group(1))
+        report = diagnose_mod.diagnose(
+            meta, path=path, binary=binary, mode=mode,
+            start=args.start, end=args.end, widen=args.widen,
+            offset=args.offset, profile=args.profile,
+            log=lambda msg: print(msg, file=sys.stderr))
+        summary["diagnoses"].append(report)
+        for search in (report.get("exact_search"),
+                       report.get("score_search")):
+            if not search:
+                continue
+            for hit in search["full_matches"]:
+                summary["full_matches"].append({**hit, "file": path})
+            for cand in search["prefix_candidates"]:
+                summary["candidates"].append({**cand, "file": path})
+            for entry in search["top"]:
+                summary["top"].append(
+                    {**entry, "sigma": entry["sd_above_chance"],
+                     "file": path})
+            if search.get("rate_m_seeds_per_s"):
+                summary["rate_m_seeds_per_s"] = search["rate_m_seeds_per_s"]
+    if len(summary["diagnoses"]) == 1:
+        summary["diagnosis"] = summary["diagnoses"][0]
     summary["candidates"].sort(key=lambda c: -c["prefix"])
-    summary["top"].sort(key=lambda c: -c["sigma"])
+    summary["top"].sort(key=lambda c: -c["score"])
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     if summary["full_matches"]:
         return 0
-    if summary["top"] and summary["top"][0]["sigma"] > 5:
+    if any(d["verdict"] == "strong_candidate"
+           for d in summary["diagnoses"]):
         return 0
     return 1
 

@@ -40,8 +40,24 @@ python3 recover.py --server http://127.0.0.1:8080 \
     --temperature 0.7 --top-k 20 --top-p 0.9 --min-p 0.05
 ```
 
+Not sure whether your intervals can identify a seed at all, or
+whether a top score means anything? `diagnose.py` is the automatic
+diagnosis mode: preflight identifiability (bits vs. expected false
+survivors), family-wise significance of the top score over the whole
+searched space (exact Poisson-binomial tail — a bare ">5 sigma" is
+routine noise after searching 2^32 seeds), hold-out confirmation on
+tokens the candidate was not screened on, warnings, and concrete
+next steps.
+
+```bash
+python3 diagnose.py intervals.json          # preflight, no search
+python3 diagnose.py intervals.json --auto   # exact -> score -> hold-out
+python3 recover.py --auto ...               # same ladder, one command
+```
+
 AI agents: `mcp_server.py` is a zero-dependency MCP stdio server
-(`recover_seed`, `search_seed`, `verify_seed`, `gguf_vocab`).
+(`recover_seed`, `diagnose_seed`, `search_seed`, `verify_seed`,
+`gguf_vocab`).
 Register `{"mcpServers": {"seed-recovery": {"command": "python3",
 "args": ["/path/to/mcp_server.py"]}}}`. See `AGENTS.md` for the
 agent-facing instructions and verified pitfalls, `llms.txt` for a
@@ -56,7 +72,7 @@ Pick the surface that fits your stack — same core, many doors:
 |---|---|---|
 | One command | `recover.py` (JSON out) | humans, scripts |
 | MCP | `mcp_server.py` (stdio) | AI agents |
-| REST API | `api_server.py` (`/recover` `/search` `/verify`) | web UIs, bots, any program |
+| REST API | `api_server.py` (`/recover` `/search` `/verify` `/diagnose`) | web UIs, bots, any program |
 | GUI | `gui.py` (Tkinter) | desktop |
 | Cluster | `cluster.py` coordinator/worker | many devices |
 | Docker | `Dockerfile` (API by default, MCP via command) | deployment |

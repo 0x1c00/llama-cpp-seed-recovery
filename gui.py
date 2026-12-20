@@ -90,6 +90,7 @@ class App(tk.Tk):
         buttons.grid(row=6, column=0, columnspan=4, sticky="w", **pad)
         ttk.Button(buttons, text="1. 提取区间", command=self.extract).pack(side="left", **pad)
         ttk.Button(buttons, text="2. 搜索种子", command=self.search).pack(side="left", **pad)
+        ttk.Button(buttons, text="自动诊断", command=self.diagnose).pack(side="left", **pad)
         ttk.Button(buttons, text="停止", command=self.stop).pack(side="left", **pad)
         ttk.Button(buttons, text="选程序…", command=self.pick_binary).pack(side="left", **pad)
 
@@ -180,6 +181,18 @@ class App(tk.Tk):
                "--profile=" + self.profile.get()]
         if self.score.get():
             cmd.append("--score")
+        self.run(cmd)
+
+    def diagnose(self):
+        intervals = os.path.join(HERE, "intervals.json")
+        if not os.path.isfile(intervals):
+            messagebox.showwarning("缺区间文件", "先点“提取区间”")
+            return
+        cmd = [sys.executable, os.path.join(HERE, "diagnose.py"),
+               intervals, "--auto", "--offset", self.offset.get(),
+               "--profile", self.profile.get()]
+        if self.binary.get():
+            cmd += ["--binary", self.binary.get()]
         self.run(cmd)
 
 

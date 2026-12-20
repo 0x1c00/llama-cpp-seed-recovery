@@ -11,6 +11,7 @@ Endpoints:
   GET  /health          -> {"ok": true, "binary": "..."}
   POST /recover         -> same fields as MCP recover_seed
   POST /search          -> {intervals_file, score, widen, offset, profile}
+  POST /diagnose        -> {intervals_file, mode, ...} automatic diagnosis
   POST /verify          -> {intervals_file, seed}
 
 Security: /recover and /search run local subprocesses and read local
@@ -65,7 +66,8 @@ def main():
             if not self.authorized():
                 return
             routes = {"/recover": "recover_seed", "/search": "search_seed",
-                      "/verify": "verify_seed", "/vocab": "gguf_vocab"}
+                      "/verify": "verify_seed", "/vocab": "gguf_vocab",
+                      "/diagnose": "diagnose_seed"}
             tool = routes.get(self.path)
             if not tool:
                 self.send_json(404, {"error": "not found"})
