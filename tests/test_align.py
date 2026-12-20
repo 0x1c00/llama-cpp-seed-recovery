@@ -72,6 +72,10 @@ def make_gguf(path, tokens):
 
 
 def main():
+    # Windows consoles default to cp1252, which cannot print the
+    # vocab pieces below (▁, 喵, ...); force UTF-8 where supported.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     server = ThreadingHTTPServer(("127.0.0.1", 0), Stub)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
