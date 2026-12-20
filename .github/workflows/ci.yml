@@ -37,8 +37,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Python tests (diagnosis + alignment)
+      - name: Python tests (diagnosis + alignment + request regression)
         shell: bash
         run: |
           python tests/test_diagnose.py
           python tests/test_align.py
+          python tests/test_request_regression.py
+      - name: Differential backend test (SIMD vs scalar)
+        shell: bash
+        run: python tests/test_differential.py
