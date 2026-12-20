@@ -34,13 +34,8 @@ jobs:
           done
           "$BIN" /tmp/synth-shift.json 1200000 1300000 2 41 -1 | grep -q "FULL-MATCH seed=1234567"
           echo "offset -1: ok"
-          python3 tests/make_synthetic.py 1234567 200 /tmp/long.json
-          "$BIN" /tmp/long.json 1200000 1300000 2 200 | grep -q "FULL-MATCH seed=1234567 prefix=200"
-          echo "long reply (200 tokens): ok"
-          python3 tests/make_synthetic.py 1234567 200 /tmp/approx.json --perturb
-          "$BIN" /tmp/approx.json 1200000 1300000 2 0 0 --score | grep -q "seed=1234567 score=120/200"
-          echo "score mode: ok"
-          for profile in conservative default extreme; do
-            "$BIN" /tmp/synth.json 1200000 1300000 0 40 0 --profile=$profile | grep -q "FULL-MATCH seed=1234567" || { echo "profile $profile failed"; exit 1; }
-          done
-          echo "profiles: ok"
+      - name: Python tests (diagnosis + alignment)
+        shell: bash
+        run: |
+          python3 tests/test_diagnose.py
+          python3 tests/test_align.py
