@@ -18,6 +18,18 @@ about a minute; on a desktop, seconds to a minute. No GPU needed.
 [中文说明](README.zh-CN.md)
 
 
+
+**Check the original input first.** Verified case: five turns of
+seeds recovered, four replayed verbatim, the fifth diverged at
+token 2 through 62 parameter variants and two external-model
+reviews — because the transcribed user input had one extra
+character vs the original. Fixing that one character made all five
+turns replay exactly. Before suspecting state drift, diff your
+prompt against the original record character by character. A score
+like 107/133 instead of 133/133 is itself the signal that the
+prompt differs slightly; anchoring on "the seed must be right, so
+the physics must be off" wastes days.
+
 ## One command / for AI agents
 
 Humans: `recover.py` runs extract + search and prints a JSON summary.
