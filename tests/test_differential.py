@@ -28,6 +28,7 @@ scalar must always run.
 
     python3 tests/test_differential.py [path-to-seed-search]
 """
+import glob
 import json
 import os
 import random
@@ -43,12 +44,13 @@ ROOT = os.path.dirname(HERE)
 def find_binary(argv):
     if len(argv) > 1:
         return argv[1]
-    for cand in (os.path.join(ROOT, "build", "seed-search"),
-                 os.path.join(ROOT, "build", "seed-search.exe"),
-                 os.path.join(ROOT, "seed-search"),
-                 os.path.join(ROOT, "seed-search.exe")):
-        if os.path.isfile(cand):
-            return cand
+    for pattern in (os.path.join(ROOT, "build", "**", "seed-search"),
+                    os.path.join(ROOT, "build", "**", "seed-search.exe"),
+                    os.path.join(ROOT, "seed-search"),
+                    os.path.join(ROOT, "seed-search.exe")):
+        for cand in sorted(glob.glob(pattern, recursive=True)):
+            if os.path.isfile(cand):
+                return cand
     raise SystemExit("seed-search binary not found; build first or "
                      "pass its path")
 
