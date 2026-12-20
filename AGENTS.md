@@ -33,6 +33,11 @@ defaults never set (llama.cpp min_p=0.05 is in the chain by default).
 - MSVC/libc++ llama.cpp builds may consume draws differently:
   `--verify-seed` with a known-seed sample before a full scan.
 - Temperature 0 = greedy = no draws = nothing to recover.
+- Replay diverges: FIRST diff your prompt against the original
+  record character by character (one extra character cost 62
+  variants + two external reviews in a verified case; fixing it
+  made 5/5 turns exact). Score < full (e.g. 107/133) signals a
+  slightly wrong prompt, not just drift.
 - Always replay-verify a candidate seed in llama.cpp before
   reporting it as recovered. Near-miss prefix candidates are noise
   unless hold-out tokens (not used in screening) also hit.
