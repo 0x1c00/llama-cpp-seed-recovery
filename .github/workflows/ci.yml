@@ -34,8 +34,11 @@ jobs:
           done
           "$BIN" /tmp/synth-shift.json 1200000 1300000 2 41 -1 | grep -q "FULL-MATCH seed=1234567"
           echo "offset -1: ok"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
       - name: Python tests (diagnosis + alignment)
         shell: bash
         run: |
-          python3 tests/test_diagnose.py
-          python3 tests/test_align.py
+          python tests/test_diagnose.py
+          python tests/test_align.py
